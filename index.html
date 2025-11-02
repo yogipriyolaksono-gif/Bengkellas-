@@ -1,0 +1,1789 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Kasir Bengkel Las</title>
+    
+    <link rel="apple-touch-icon" sizes="180x180" href="logo.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="logo.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="logo.png">
+
+    <meta name="theme-color" content="#1F2937">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+
+    <style>
+        /* Untuk mode cetak - CRITICAL FIX FOR 58MM PRINTER */
+        @media print {
+            body {
+                width: 58mm; /* Lebar standar thermal printer 58mm */
+                margin: 0;
+                padding: 0;
+                font-family: 'Courier New', Courier, monospace;
+                font-size: 9px; /* Ukuran font diperkecil agar tidak tumpah */
+            }
+
+            #app-container,
+            #login-page {
+                display: none;
+            }
+
+            /* Area khusus yang akan dicetak */
+            #print-area {
+                display: block;
+                padding: 5px;
+            }
+
+            /* Gaya Struk */
+            .receipt-style {
+                width: 100%;
+                margin: 0 auto;
+                text-align: center;
+            }
+
+            .receipt-style hr {
+                border: 1px dotted #000;
+                margin: 4px 0; /* Margin HR diperkecil */
+            }
+
+            .receipt-style p,
+            .receipt-style span,
+            .receipt-style div {
+                font-size: 9px; /* Font konsisten 9px */
+                line-height: 1.2;
+            }
+
+            .receipt-logo img {
+                width: 35px; /* Logo diperkecil */
+                height: 35px;
+                margin: 0 auto 3px auto; /* Margin atas/bawah diperkecil */
+                display: block;
+            }
+
+            /* Sembunyikan semua tombol dan elemen navigasi saat mencetak */
+            .no-print {
+                display: none !important;
+            }
+
+            /* Paksa tampilan font */
+            * {
+                font-family: 'Courier New', Courier, monospace !important;
+            }
+
+            /* Mengatasi pemotongan konten */
+            .receipt-style {
+                page-break-after: always;
+            }
+        }
+
+        /* Untuk tampilan di layar (non-cetak) */
+        @media screen {
+            #print-area {
+                display: none;
+            }
+
+            .app-page {
+                height: calc(100vh - 56px);
+                overflow-y: auto;
+                padding-bottom: 20px;
+            }
+
+            .app-ready {
+                /* Untuk desktop: Tampilan 2 kolom */
+                display: grid;
+                grid-template-columns: 240px 1fr;
+                height: 100vh;
+            }
+
+            .nav-desktop {
+                display: none;
+            }
+
+            @media (min-width: 768px) {
+                .nav-desktop {
+                    display: flex;
+                    flex-direction: column;
+                    padding: 20px;
+                    background-color: #115e59; /* Warna Teal Tua */
+                    color: white;
+                    overflow-y: auto;
+                    height: 100%;
+                }
+
+                .app-page {
+                    height: 100%;
+                }
+
+                .nav-mobile {
+                    display: none;
+                }
+
+                .app-header {
+                    display: none;
+                }
+            }
+            
+            /* Gaya Navigasi Aktif */
+            .tab-button.active {
+                background-color: #0d9488; /* Teal 600 */
+                font-weight: bold;
+                color: #e5e7eb;
+                box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+            }
+        }
+    </style>
+</head>
+
+<body class="bg-gray-50 text-gray-800"> <div id="print-area">
+        <div id="receipt-content">
+            </div>
+    </div>
+
+    <div id="login-page" class="fixed inset-0 flex items-center justify-center bg-gray-900 bg-opacity-90 z-50">
+        <div class="bg-white p-8 rounded-xl shadow-2xl w-full max-w-sm">
+            <h1 class="text-3xl font-extrabold text-center text-teal-600 mb-6">Kasir Bengkel Las</h1>
+            <form id="login-form">
+                <div class="mb-4">
+                    <label for="username" class="block text-sm font-medium text-gray-700 mb-1">Username</label>
+                    <input type="text" id="username"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                        required>
+                </div>
+                <div class="mb-6">
+                    <label for="password" class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+                    <input type="password" id="password"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                        required>
+                </div>
+                <button type="submit"
+                    class="w-full bg-teal-600 text-white py-2 rounded-lg font-semibold hover:bg-teal-700 transition duration-200">
+                    <i class="fas fa-sign-in-alt mr-2"></i> LOGIN
+                </button>
+            </form>
+            <p class="text-center text-xs text-gray-500 mt-6">Default Admin: admin | admin123</p>
+        </div>
+    </div>
+
+
+    <div id="app-container" class="hidden">
+
+        <nav class="nav-desktop">
+            <h2 class="text-2xl font-bold mb-6 text-yellow-400">Kasir Bengkel Las</h2>
+            <p id="user-display" class="text-sm font-semibold mb-6 p-2 bg-teal-800 rounded"></p>
+
+            <button id="nav-main" class="tab-button w-full text-left py-3 px-4 rounded-lg mb-2 hover:bg-teal-700 active">
+                <i class="fas fa-home w-6"></i> Dashboard
+            </button>
+            <button id="nav-income" class="tab-button w-full text-left py-3 px-4 rounded-lg mb-2 hover:bg-teal-700">
+                <i class="fas fa-hammer w-6"></i> Pendapatan
+            </button>
+            <button id="nav-expense" class="tab-button w-full text-left py-3 px-4 rounded-lg mb-2 hover:bg-teal-700">
+                <i class="fas fa-shopping-basket w-6"></i> Pengeluaran
+            </button>
+            <button id="nav-stock" class="tab-button w-full text-left py-3 px-4 rounded-lg mb-2 hover:bg-teal-700 admin-only">
+                <i class="fas fa-boxes w-6"></i> Manajemen Stok
+            </button>
+            <button id="nav-debt" class="tab-button w-full text-left py-3 px-4 rounded-lg mb-2 hover:bg-teal-700 admin-only">
+                <i class="fas fa-hand-holding-usd w-6"></i> Utang Piutang
+            </button>
+            <button id="nav-report" class="tab-button w-full text-left py-3 px-4 rounded-lg mb-2 hover:bg-teal-700 admin-only">
+                <i class="fas fa-chart-line w-6"></i> Laporan
+            </button>
+            <button id="nav-user" class="tab-button w-full text-left py-3 px-4 rounded-lg mb-2 hover:bg-teal-700 admin-only">
+                <i class="fas fa-users w-6"></i> Pengguna
+            </button>
+            <button id="nav-settings" class="tab-button w-full text-left py-3 px-4 rounded-lg mb-2 hover:bg-teal-700 admin-only">
+                <i class="fas fa-cog w-6"></i> Pengaturan
+            </button>
+
+            <button id="logout-btn"
+                class="w-full text-left py-3 px-4 rounded-lg mt-auto hover:bg-red-700 bg-red-600 text-white">
+                <i class="fas fa-sign-out-alt w-6"></i> Logout
+            </button>
+        </nav>
+
+
+        <header class="app-header bg-white shadow-md p-4 flex justify-between items-center fixed top-0 left-0 right-0 z-10">
+            <h1 class="text-xl font-bold text-teal-600">Bengkel Las</h1>
+            <p id="user-display-mobile" class="text-sm font-semibold"></p>
+        </header>
+
+
+        <main class="page-content md:col-span-1 pt-4 md:pt-8 md:p-8">
+
+            <nav
+                class="nav-mobile fixed bottom-0 left-0 right-0 bg-white shadow-lg p-2 flex justify-around border-t border-gray-200 z-10">
+                <button id="nav-main"
+                    class="tab-button flex flex-col items-center text-xs p-2 rounded-lg active hover:text-teal-600">
+                    <i class="fas fa-home text-lg"></i>
+                    <span>Dash</span>
+                </button>
+                <button id="nav-income"
+                    class="tab-button flex flex-col items-center text-xs p-2 rounded-lg hover:text-teal-600">
+                    <i class="fas fa-hammer text-lg"></i>
+                    <span>Income</span>
+                </button>
+                <button id="nav-expense"
+                    class="tab-button flex flex-col items-center text-xs p-2 rounded-lg hover:text-teal-600">
+                    <i class="fas fa-shopping-basket text-lg"></i>
+                    <span>Expense</span>
+                </button>
+                <button id="nav-report"
+                    class="tab-button flex flex-col items-center text-xs p-2 rounded-lg hover:text-teal-600 admin-only">
+                    <i class="fas fa-chart-line text-lg"></i>
+                    <span>Report</span>
+                </button>
+                <button id="nav-user"
+                    class="tab-button flex flex-col items-center text-xs p-2 rounded-lg hover:text-teal-600 admin-only">
+                    <i class="fas fa-users text-lg"></i>
+                    <span>User</span>
+                </button>
+                <button id="logout-btn-mobile"
+                    class="flex flex-col items-center text-xs p-2 rounded-lg text-red-600 hover:bg-red-50">
+                    <i class="fas fa-sign-out-alt text-lg"></i>
+                    <span>Out</span>
+                </button>
+            </nav>
+
+
+            <div id="main-page" class="app-page px-4 md:px-0 pt-16 md:pt-0">
+                <h2 class="text-3xl font-extrabold mb-6 text-gray-900">Dashboard Harian</h2>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+                    <div class="bg-white p-6 rounded-xl shadow-lg border-l-4 border-green-500">
+                        <p class="text-sm font-semibold text-gray-500">Pendapatan Hari Ini</p>
+                        <p id="daily-income" class="text-3xl font-extrabold text-green-600 mt-1">Rp 0</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-lg border-l-4 border-red-500">
+                        <p class="text-sm font-semibold text-gray-500">Pengeluaran Hari Ini</p>
+                        <p id="daily-expense" class="text-3xl font-extrabold text-red-600 mt-1">Rp 0</p>
+                    </div>
+                </div>
+
+                <h3 class="text-2xl font-bold mb-4 text-gray-700">Aktivitas Hari Ini (Pendapatan)</h3>
+                <div id="income-list" class="space-y-4">
+                    </div>
+            </div>
+
+
+            <div id="income-page" class="app-page hidden px-4 md:px-0 pt-16 md:pt-0">
+                <h2 class="text-3xl font-extrabold mb-6 text-gray-900">Input Pendapatan Baru</h2>
+
+                <div class="bg-white p-6 rounded-xl shadow-lg">
+                    <form id="income-form" class="space-y-4">
+                        <div>
+                            <label for="employeeName" class="block text-sm font-medium text-gray-700">Nama
+                                Pegawai</label>
+                            <select id="employeeName"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                required>
+                                <option value="">Pilih Pegawai</option>
+                                </select>
+                        </div>
+                        <div>
+                            <label for="jobName" class="block text-sm font-medium text-gray-700">Nama Pekerjaan</label>
+                            <input type="text" id="jobName"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                placeholder="Contoh: Las Pagar Besi 3m" required>
+                        </div>
+                        <div>
+                            <label for="weldingCost" class="block text-sm font-medium text-gray-700">Biaya Pengelasan
+                                (Rp)</label>
+                            <input type="number" id="weldingCost"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                placeholder="Cth: 1500000" min="1000" required>
+                        </div>
+                        <button type="submit"
+                            class="w-full bg-green-600 text-white py-2 rounded-lg font-semibold hover:bg-green-700 transition duration-200">
+                            <i class="fas fa-plus-circle mr-2"></i> Tambah Pendapatan & Cetak Struk
+                        </button>
+                    </form>
+                </div>
+
+            </div>
+
+
+            <div id="expense-page" class="app-page hidden px-4 md:px-0 pt-16 md:pt-0">
+                <h2 class="text-3xl font-extrabold mb-6 text-gray-900">Input Pengeluaran Baru</h2>
+
+                <div class="bg-white p-6 rounded-xl shadow-lg mb-8">
+                    <form id="expense-form" class="space-y-4">
+                        <div>
+                            <label for="itemName" class="block text-sm font-medium text-gray-700">Nama Item</label>
+                            <input type="text" id="itemName"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                placeholder="Contoh: Kawat Las 2.6mm" required>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label for="itemQuantity"
+                                    class="block text-sm font-medium text-gray-700">Jumlah</label>
+                                <input type="number" id="itemQuantity"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                    placeholder="Cth: 5" min="1" required>
+                            </div>
+                            <div>
+                                <label for="itemPrice" class="block text-sm font-medium text-gray-700">Harga Satuan
+                                    (Rp)</label>
+                                <input type="number" id="itemPrice"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                    placeholder="Cth: 20000" min="100" required>
+                            </div>
+                        </div>
+                        <button type="submit"
+                            class="w-full bg-red-600 text-white py-2 rounded-lg font-semibold hover:bg-red-700 transition duration-200">
+                            <i class="fas fa-minus-circle mr-2"></i> Tambah Pengeluaran
+                        </button>
+                    </form>
+                </div>
+
+                <h3 class="text-2xl font-bold mb-4 text-gray-700">Pengeluaran Hari Ini</h3>
+                <div id="expense-list" class="space-y-4">
+                    </div>
+            </div>
+
+
+            <div id="stock-page" class="app-page hidden px-4 md:px-0 pt-16 md:pt-0 admin-only">
+                <h2 class="text-3xl font-extrabold mb-6 text-gray-900">Manajemen Stok Bahan Baku</h2>
+
+                <div class="bg-white p-6 rounded-xl shadow-lg mb-8">
+                    <h3 class="text-xl font-bold mb-4 text-teal-700">Tambah Item Stok Baru</h3>
+                    <form id="stock-form" class="space-y-4">
+                        <div>
+                            <label for="stockItemName" class="block text-sm font-medium text-gray-700">Nama Item</label>
+                            <input type="text" id="stockItemName"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                placeholder="Contoh: Pipa Besi 4 inci" required>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label for="stockItemUnit" class="block text-sm font-medium text-gray-700">Satuan
+                                    Unit</label>
+                                <input type="text" id="stockItemUnit"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                    placeholder="Cth: Batang, Kg, Roll" required>
+                            </div>
+                            <div>
+                                <label for="initialStock" class="block text-sm font-medium text-gray-700">Stok Awal</label>
+                                <input type="number" id="initialStock"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                    placeholder="Cth: 10" min="0" value="0" required>
+                            </div>
+                        </div>
+                        <button type="submit"
+                            class="w-full bg-teal-600 text-white py-2 rounded-lg font-semibold hover:bg-teal-700 transition duration-200">
+                            <i class="fas fa-plus mr-2"></i> Tambah Item
+                        </button>
+                    </form>
+                </div>
+
+                <h3 class="text-2xl font-bold mb-4 text-gray-700">Daftar Stok Saat Ini</h3>
+                <div id="stock-list" class="space-y-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                    </div>
+            </div>
+
+
+            <div id="debt-page" class="app-page hidden px-4 md:px-0 pt-16 md:pt-0 admin-only">
+                <h2 class="text-3xl font-extrabold mb-6 text-gray-900">Pencatatan Utang</h2>
+
+                <div class="bg-white p-6 rounded-xl shadow-lg mb-8">
+                    <h3 class="text-xl font-bold mb-4 text-yellow-700">Catat Utang Baru</h3>
+                    <form id="debt-form" class="space-y-4">
+                        <div>
+                            <label for="debtorName" class="block text-sm font-medium text-gray-700">Nama Pihak</label>
+                            <input type="text" id="debtorName"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                placeholder="Contoh: Toko Besi Jaya Abadi" required>
+                        </div>
+                        <div>
+                            <label for="debtAmount" class="block text-sm font-medium text-gray-700">Jumlah Utang
+                                (Rp)</label>
+                            <input type="number" id="debtAmount"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                placeholder="Cth: 5000000" min="1000" required>
+                        </div>
+                        <button type="submit"
+                            class="w-full bg-yellow-600 text-white py-2 rounded-lg font-semibold hover:bg-yellow-700 transition duration-200">
+                            <i class="fas fa-plus-circle mr-2"></i> Catat Utang
+                        </button>
+                    </form>
+                </div>
+
+                <div id="unpaid-debt-list" class="mb-8">
+                    </div>
+
+                <div id="paid-debt-list">
+                    </div>
+            </div>
+
+
+            <div id="report-page" class="app-page hidden px-4 md:px-0 pt-16 md:pt-0 admin-only">
+                <h2 class="text-3xl font-extrabold mb-6 text-gray-900">Laporan Harian & Pegawai</h2>
+
+                <div class="bg-white p-6 rounded-xl shadow-lg mb-8">
+                    <h3 class="text-xl font-bold mb-4 text-teal-700">Laporan Keuangan Harian</h3>
+                    <input type="date" id="report-date-picker"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500 mb-4"
+                        required>
+
+                    <div id="daily-report-summary" class="grid grid-cols-1 md:grid-cols-3 gap-4 text-center">
+                        <div class="p-4 rounded-lg shadow-inner bg-green-50">
+                            <p class="text-xs font-semibold text-gray-500" id="report-date-title-income">Pendapatan</p>
+                            <p id="daily-report-income" class="text-xl font-bold text-green-600 mt-1">Rp 0</p>
+                        </div>
+                        <div class="p-4 rounded-lg shadow-inner bg-red-50">
+                            <p class="text-xs font-semibold text-gray-500" id="report-date-title-expense">Pengeluaran</p>
+                            <p id="daily-report-expense" class="text-xl font-bold text-red-600 mt-1">Rp 0</p>
+                        </div>
+                        <div id="daily-profit-container" class="p-4 rounded-lg shadow-inner">
+                            <p class="text-xs font-semibold text-gray-500" id="report-date-title-profit">Laba Bersih</p>
+                            <p id="daily-report-profit" class="text-xl font-bold mt-1">Rp 0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-xl shadow-lg mb-8 print-employee-area">
+                    <h3 class="text-xl font-bold mb-4 text-teal-700 no-print">Laporan Pegawai (Bagi Hasil)</h3>
+                    <div class="grid grid-cols-2 gap-4 mb-4 no-print">
+                        <div>
+                            <label for="reportEmployeeSelect" class="block text-sm font-medium text-gray-700">Pilih Pegawai</label>
+                            <select id="reportEmployeeSelect"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                required>
+                                <option value="">Pilih Pegawai</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="reportDatePicker" class="block text-sm font-medium text-gray-700">Pilih Tanggal</label>
+                            <input type="date" id="report-date-picker"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                required>
+                        </div>
+                    </div>
+                    
+                    <div id="employee-report-list" class="space-y-3 mt-4 print-content-area">
+                        <p class="text-gray-500">Pilih pegawai dan tanggal untuk melihat laporan.</p>
+                    </div>
+
+                    <div id="receipt-footer" class="mt-6 border-t border-dashed border-gray-400 pt-4 hidden">
+                        <div class="flex justify-between font-bold">
+                            <span class="text-md">TOTAL PENDAPATAN PEGAWAI:</span>
+                            <span id="total-employee-income" class="text-md text-green-600">Rp 0</span>
+                        </div>
+                        <div class="flex justify-between font-extrabold mt-2">
+                            <span class="text-lg">BAGI HASIL (1/3):</span>
+                            <span id="employee-share" class="text-xl text-teal-700">Rp 0</span>
+                        </div>
+                        <p class="text-center text-xs mt-4">Perhitungan berdasarkan kebijakan 1/3 dari total pendapatan
+                            pekerjaan yang dilakukan oleh pegawai.</p>
+                    </div>
+
+                    <button id="printReportBtn"
+                        class="w-full bg-teal-600 text-white py-2 rounded-lg font-semibold hover:bg-teal-700 transition duration-200 mt-4 no-print hidden">
+                        <i class="fas fa-print mr-2"></i> Cetak Laporan Bagi Hasil
+                    </button>
+                </div>
+
+            </div>
+
+
+            <div id="user-page" class="app-page hidden px-4 md:px-0 pt-16 md:pt-0 admin-only">
+                <h2 class="text-3xl font-extrabold mb-6 text-gray-900">Manajemen Pengguna (Pegawai/Kasir)</h2>
+
+                <div class="bg-white p-6 rounded-xl shadow-lg mb-8">
+                    <h3 class="text-xl font-bold mb-4 text-teal-700">Tambah Akun Pegawai/Kasir Baru</h3>
+                    <form id="user-form" class="space-y-4">
+                        <div>
+                            <label for="newEmployeeName" class="block text-sm font-medium text-gray-700">Username</label>
+                            <input type="text" id="newEmployeeName"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                placeholder="Contoh: budi_kasir" required>
+                        </div>
+                        <div>
+                            <label for="newUserPassword" class="block text-sm font-medium text-gray-700">Password</label>
+                            <input type="password" id="newUserPassword"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500"
+                                placeholder="Minimal 6 karakter" required>
+                        </div>
+                        <button type="submit"
+                            class="w-full bg-teal-600 text-white py-2 rounded-lg font-semibold hover:bg-teal-700 transition duration-200">
+                            <i class="fas fa-user-plus mr-2"></i> Tambah Pengguna (Role: Kasir)
+                        </button>
+                    </form>
+                </div>
+
+                <h3 class="text-2xl font-bold mb-4 text-gray-700">Daftar Pengguna Aktif</h3>
+                <div id="user-list" class="space-y-3">
+                    </div>
+            </div>
+
+
+            <div id="settings-page" class="app-page hidden px-4 md:px-0 pt-16 md:pt-0 admin-only">
+                <h2 class="text-3xl font-extrabold mb-6 text-gray-900">Pengaturan Akun & Aplikasi</h2>
+
+                <div class="bg-white p-6 rounded-xl shadow-lg mb-8">
+                    <h3 class="text-xl font-bold mb-4 text-red-700">Ubah Password Admin Utama</h3>
+                    <form id="admin-password-form" class="space-y-4">
+                        <div>
+                            <label for="newAdminPassword" class="block text-sm font-medium text-gray-700">Password
+                                Baru</label>
+                            <input type="password" id="newAdminPassword"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500"
+                                placeholder="Minimal 6 karakter" required>
+                        </div>
+                        <button type="submit"
+                            class="w-full bg-red-600 text-white py-2 rounded-lg font-semibold hover:bg-red-700 transition duration-200">
+                            <i class="fas fa-lock mr-2"></i> Ubah Password
+                        </button>
+                    </form>
+                    <p class="text-sm text-gray-500 mt-4 italic">Perhatian: Setelah diubah, Anda akan otomatis
+                        logout.</p>
+                </div>
+
+                <div class="bg-white p-6 rounded-xl shadow-lg mb-8">
+                    <h3 class="text-xl font-bold mb-4 text-gray-700">Informasi Aplikasi</h3>
+                    <p class="text-sm">Versi: 1.0.0 (Firebase/PWA)</p>
+                    <p class="text-sm">Dibangun dengan: HTML, Tailwind CSS, JavaScript, Firebase Firestore</p>
+                </div>
+            </div>
+
+
+            <div id="repayment-modal"
+                class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 hidden items-center justify-center">
+                <div class="bg-white p-6 rounded-lg shadow-xl w-full max-w-md mx-4">
+                    <h3 class="text-2xl font-bold text-green-700 mb-4">Bayar Utang (Cicilan)</h3>
+                    <p id="debtor-info" class="text-sm font-medium text-gray-600 mb-4"></p>
+                    <form id="repayment-form" class="space-y-4" data-id="" data-remaining="0">
+                        <div>
+                            <label for="repaymentAmount" class="block text-sm font-medium text-gray-700">Jumlah
+                                Pembayaran (Rp)</label>
+                            <input type="number" id="repaymentAmount"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
+                                placeholder="Cth: 500000" min="1000" required>
+                        </div>
+                        <div class="flex space-x-3">
+                            <button type="button" id="cancel-repayment"
+                                class="w-1/2 py-2 bg-gray-300 text-gray-800 rounded-lg font-semibold hover:bg-gray-400">Batal</button>
+                            <button type="submit"
+                                class="w-1/2 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700">Bayar</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div id="message-modal"
+                class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 hidden items-center justify-center">
+                <div class="bg-white p-6 rounded-lg shadow-xl w-full max-w-sm mx-4 text-center">
+                    <h3 id="message-title" class="text-xl font-bold text-teal-600 mb-2">Pesan</h3>
+                    <p id="message-text" class="text-gray-700 mb-4">Ini adalah pesan default.</p>
+                    <button id="close-message-modal"
+                        class="w-full py-2 bg-teal-600 text-white rounded-lg font-semibold hover:bg-teal-700">OK</button>
+                </div>
+            </div>
+
+            <div id="confirm-modal"
+                class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 hidden items-center justify-center">
+                <div class="bg-white p-6 rounded-lg shadow-xl w-full max-w-sm mx-4 text-center">
+                    <h3 class="text-xl font-bold text-red-600 mb-2">Konfirmasi Hapus</h3>
+                    <p id="confirm-text" class="text-gray-700 mb-4">Apakah Anda yakin?</p>
+                    <div class="flex justify-around space-x-3">
+                        <button id="confirm-cancel"
+                            class="w-1/2 py-2 bg-gray-300 text-gray-800 rounded-lg font-semibold hover:bg-gray-400">Batal</button>
+                        <button id="confirm-ok"
+                            class="w-1/2 py-2 bg-red-600 text-white rounded-lg font-semibold hover:bg-red-700">Ya, Hapus</button>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <script type="module">
+        // ====================================================================
+        // ⚠️ KONFIGURASI FIREBASE (HARUS DIGANTI DENGAN PUNYA ANDA) ⚠️
+        // ====================================================================
+        const firebaseConfig = {
+  apiKey: "AIzaSyCLDxPcV4-YgHG3fKkpwTmnG1PZ0SGh2cM",
+  authDomain: "aplikasi-bengkel-las.firebaseapp.com",
+  projectId: "aplikasi-bengkel-las",
+  storageBucket: "aplikasi-bengkel-las.firebasestorage.app",
+  messagingSenderId: "451943884881",
+  appId: "1:451943884881:web:0a9deb03aa8fcfef133070",
+  measurementId: "G-4YHHGCJ3KC"
+};        // Inisialisasi Firebase dan Firestore
+        let db;
+        try {
+            const app = firebase.initializeApp(firebaseConfig);
+            db = app.firestore(); // Inisialisasi Firestore
+            console.log("Firebase berhasil diinisialisasi.");
+        } catch (error) {
+            console.error("Kesalahan saat inisialisasi Firebase:", error);
+            // Memberi peringatan jika inisialisasi gagal
+            alert("GAGAL MENGHUBUNGKAN KE FIREBASE. Cek koneksi internet dan konfigurasi API Keys Anda.");
+        }
+
+        // ====================================================================
+        // 🛠️ DETAIL BENGKEL (HARAP DIISI UNTUK STRUK) 🛠️
+        // ====================================================================
+        const BENGKEL_DETAILS = {
+            name: "BENGKEL LAS CAHAYA INDAH",
+            address: "Jl. Raya Cisarua No. 123, Bogor",
+            phone: "0812-3456-7890",
+            // INI ADALAH TAUTAN LOKAL KE FILE logo.png
+            logoPath: "logo.png"
+        };
+
+
+        // ====================================================================
+        // DOM ELEMENTS & UTILITY (Sama seperti sebelumnya)
+        // ====================================================================
+        let currentUserRole = localStorage.getItem('userRole') || null;
+        const [loginPage, loginForm, appContainer, pages, navButtons, adminOnlyElements, logoutBtn, logoutBtnMobile, userDisplay, incomeForm, expenseForm, debtForm, userForm, stockForm, incomeList, expenseList, reportDatePicker, reportEmployeeSelect, printReportBtn, employeeNameSelect, userList, stockList, unpaidDebtList, paidDebtList, repaymentModal, repaymentForm, cancelRepaymentBtn, messageModal, closeMessageModalBtn, adminPasswordForm] = [
+            'login-page', 'login-form', 'app-container', '.app-page', '.tab-button', '.admin-only', 'logout-btn', 'logout-btn-mobile', 'user-display', 'income-form', 'expense-form', 'debt-form', 'user-form', 'stock-form', 'income-list', 'expense-list', 'debt-form', 'report-date-picker', 'reportEmployeeSelect', 'printReportBtn', 'employeeName', 'user-list', 'stock-list', 'unpaid-debt-list', 'paid-debt-list', 'repayment-modal', 'repayment-form', 'cancel-repayment', 'message-modal', 'close-message-modal', 'admin-password-form'
+        ].map(id => id.startsWith('.') ? document.querySelectorAll(id) : document.getElementById(id));
+
+        const formatRupiah = (number) => new Intl.NumberFormat('id-ID', {
+            style: 'currency',
+            currency: 'IDR',
+            minimumFractionDigits: 0
+        }).format(number);
+        const formatDateTime = (timestamp) => new Date(timestamp).toLocaleDateString('id-ID', {
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+        }) + ' ' + new Date(timestamp).toLocaleTimeString('id-ID', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+        });
+        const formatDateReadable = (isoDate) => {
+            const [year, month, day] = isoDate.split('-');
+            const date = new Date(year, month - 1, day);
+            return date.toLocaleDateString('id-ID', {
+                weekday: 'long',
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric'
+            });
+        };
+        const showMessage = (title, message) => {
+            document.getElementById('message-title').textContent = title;
+            document.getElementById('message-text').textContent = message;
+            messageModal.classList.remove('hidden');
+            messageModal.classList.add('flex');
+        };
+        const setAppVisibility = (isLoggedIn) => {
+            if (isLoggedIn) {
+                loginPage.style.display = 'none';
+                loginPage.classList.add('hidden');
+                appContainer.style.display = window.innerWidth >= 768 ? 'grid' : 'block';
+                appContainer.classList.add('app-ready');
+                appContainer.classList.remove('hidden');
+            } else {
+                appContainer.style.display = 'none';
+                appContainer.classList.add('hidden');
+                appContainer.classList.remove('app-ready');
+                loginPage.style.display = 'flex';
+                loginPage.classList.remove('hidden');
+            }
+        };
+        const updateViewBasedOnRole = () => {
+            const isAdmin = currentUserRole === 'admin';
+            document.getElementById('user-display').textContent = `Login: ${isAdmin ? 'Admin' : 'Kasir'}`;
+            document.getElementById('user-display-mobile').textContent = `Login: ${isAdmin ? 'Admin' : 'Kasir'}`;
+            adminOnlyElements.forEach(el => {
+                if (isAdmin) {
+                    el.classList.remove('hidden');
+                } else {
+                    el.classList.add('hidden');
+                }
+            });
+            const currentPage = document.querySelector('.app-page:not(.hidden)');
+            if (currentPage && currentPage.classList.contains('admin-only') && !isAdmin) {
+                showPage('main-page');
+            }
+        };
+        function showPage(pageId) {
+            pages.forEach(page => {
+                if (page.id !== 'login-page') {
+                    page.classList.add('hidden');
+                }
+            });
+            document.getElementById(pageId).classList.remove('hidden');
+            navButtons.forEach(btn => btn.classList.remove('active'));
+            const navId = pageId.replace('-page', '');
+            const targetNavBtn = document.getElementById(`nav-${navId}`);
+            if (targetNavBtn) {
+                // Handle both desktop and mobile buttons with the same ID
+                document.querySelectorAll(`[id='nav-${navId}']`).forEach(btn => btn.classList.add('active'));
+            }
+            if (pageId === 'report-page' && currentUserRole === 'admin') {
+                const today = new Date().toISOString().split('T')[0];
+                document.getElementById('report-date-picker').value = today;
+                renderDailyReport(today);
+            }
+        }
+
+        /**
+         * FUNGSI UNTUK MENGHASILKAN KODE HTML STRUK YANG RESPONSIVE 58MM
+         */
+        function generateReceiptHTML(data) {
+            const logoHtml = BENGKEL_DETAILS.logoPath ?
+                // KODE UNTUK MENAMPILkan LOGO (Path lokal)
+                `<div class="receipt-logo"><img src="${BENGKEL_DETAILS.logoPath}" alt="Logo"></div>` :
+                `<div class="receipt-logo" style="height: 35px; line-height: 35px; border: 1px dashed #000; margin: 0 auto 5px auto;">LOGO</div>`; // Placeholder jika logo tidak ada
+
+            return `
+                <div class="receipt-style">
+                    ${logoHtml}
+                    <h2 class="text-xl font-bold text-center" style="font-size: 11px; margin-top: 0; margin-bottom: 2px;">${BENGKEL_DETAILS.name}</h2>
+                    <p class="text-xs text-center" style="margin-top: 0; margin-bottom: 2px;">${BENGKEL_DETAILS.address}</p>
+                    <p class="text-xs text-center">Telp: ${BENGKEL_DETAILS.phone}</p>
+                    <hr class="my-2 border-t-2 border-dotted border-gray-400">
+                    <p style="margin-bottom: 5px;">Tanggal: ${formatDateTime(data.tanggal)}</p>
+                    <p style="margin-bottom: 10px;">Pegawai: ${data.nama_pegawai}</p>
+                    <hr class="my-2 border-t border-dashed border-gray-400">
+                    <p class="text-sm font-bold" style="margin-bottom: 5px; text-align: left;">DETAIL PEKERJAAN:</p>
+                    <p style="margin-bottom: 5px; text-align: left;">&bull; ${data.nama_pekerjaan}</p>
+                    <div style="display: flex; justify-content: space-between; font-weight: bold; margin-top: 5px;">
+                        <span>TOTAL BIAYA:</span>
+                        <span>${formatRupiah(data.biaya_pengelasan)}</span>
+                    </div>
+                    <hr class="my-2 border-t-2 border-dotted border-gray-400">
+                    <p class="text-center" style="margin-top: 10px; font-size: 10px;">TERIMAKASIH ATAS KEPERCAYAAN ANDA</p>
+                    <p class="text-center" style="margin-top: 3px; font-size: 8px;">(Cek kembali hasil pekerjaan Anda)</p>
+                </div>
+            `;
+        }
+
+
+        // ====================================================================
+        // FUNGSI UTILITY DATA FIREBASE (CRUD)
+        // ====================================================================
+
+        async function getCollection(collectionName) {
+            if (!db) return [];
+            try {
+                const snapshot = await db.collection(collectionName).get();
+                return snapshot.docs.map(doc => ({
+                    id: doc.id,
+                    ...doc.data()
+                }));
+            } catch (error) {
+                console.error("Gagal mengambil data dari", collectionName, ":", error);
+                return [];
+            }
+        }
+
+        async function addDocument(collectionName, data) {
+            if (!db) return null;
+            try {
+                const {
+                    id,
+                    ...dataToSave
+                } = data;
+                const docRef = await db.collection(collectionName).add(dataToSave);
+                return docRef.id;
+            } catch (error) {
+                console.error("Gagal menambahkan dokumen ke", collectionName, ":", error);
+                showMessage('Error Database', 'Gagal menyimpan data ke server. Cek koneksi internet Anda.');
+                return null;
+            }
+        }
+
+        async function updateDocument(collectionName, id, data) {
+            if (!db) return false;
+            try {
+                await db.collection(collectionName).doc(id).update(data);
+                return true;
+            } catch (error) {
+                console.error("Gagal memperbarui dokumen di", collectionName, ":", error);
+                showMessage('Error Database', 'Gagal memperbarui data di server.');
+                return false;
+            }
+        }
+
+        async function deleteDocument(collectionName, id) {
+            if (!db) return false;
+            try {
+                await db.collection(collectionName).doc(id).delete();
+                return true;
+            } catch (error) {
+                console.error("Gagal menghapus dokumen dari", collectionName, ":", error);
+                showMessage('Error Database', 'Gagal menghapus data dari server.');
+                return false;
+            }
+        }
+
+        async function getDocument(collectionName, id) {
+            if (!db) return null;
+            try {
+                const doc = await db.collection(collectionName).doc(id).get();
+                if (doc.exists) {
+                    return {
+                        id: doc.id,
+                        ...doc.data()
+                    };
+                } else {
+                    return null;
+                }
+            } catch (error) {
+                console.error("Gagal mendapatkan dokumen:", error);
+                return null;
+            }
+        }
+
+        async function initializeDefaultUsers() {
+            if (!db) return;
+            const users = await getCollection('users');
+            const defaultAdmin = {
+                username: 'admin',
+                password: 'admin123',
+                role: 'admin'
+            };
+
+            // Cek apakah akun admin default sudah ada
+            const adminExists = users.some(u => u.username === 'admin');
+
+            if (!adminExists) {
+                // Tambahkan akun admin default
+                await db.collection('users').add(defaultAdmin);
+            }
+        }
+
+        // ====================================================================
+        // FUNGSI RENDER DATA (Diubah untuk menggunakan async/await dan Firebase)
+        // ====================================================================
+
+        const renderEmployeeSelects = async () => {
+            const users = await getCollection('users');
+            const kasirUsers = users.filter(u => u.role === 'kasir');
+
+            employeeNameSelect.innerHTML = '<option value="">Pilih Pegawai</option>';
+            reportEmployeeSelect.innerHTML = '<option value="">Pilih Pegawai</option>';
+
+            kasirUsers.forEach(data => {
+                const option1 = document.createElement('option');
+                option1.value = data.username;
+                option1.textContent = data.username;
+                employeeNameSelect.appendChild(option1);
+
+                const option2 = document.createElement('option');
+                option2.value = data.username;
+                option2.textContent = data.username;
+                reportEmployeeSelect.appendChild(option2);
+            });
+        };
+
+        const renderUsers = async () => {
+            const users = await getCollection('users');
+            userList.innerHTML = '';
+
+            users.forEach(data => {
+                const userItem = document.createElement('div');
+                userItem.className =
+                    'bg-white p-3 rounded-lg shadow-sm border border-gray-200 flex justify-between items-center';
+
+                let deleteButton = '';
+                // Hanya admin yang bisa menghapus, dan tidak bisa menghapus akun admin
+                if (currentUserRole === 'admin' && data.username !== 'admin') {
+                    deleteButton =
+                        `<button class="bg-red-500 text-white p-2 rounded-full w-8 h-8 delete-btn" data-id="${data.id}" data-collection="users"><i class="fas fa-trash-alt text-xs"></i></button>`;
+                } else if (data.username === 'admin') {
+                    deleteButton = `<span class="text-sm text-red-500">ADMIN UTAMA</span>`;
+                }
+
+                userItem.innerHTML = `
+                    <div>
+                        <div class="font-bold text-gray-800">${data.username}</div>
+                        <p class="text-sm text-gray-500">Role: ${data.role.toUpperCase()}</p>
+                    </div>
+                    ${deleteButton}
+                `;
+                userList.appendChild(userItem);
+            });
+
+            await renderEmployeeSelects();
+        };
+
+        const renderIncome = async () => {
+            const incomes = await getCollection('pendapatan');
+            let totalDailyIncome = 0;
+            incomeList.innerHTML = '';
+
+            const today = new Date().setHours(0, 0, 0, 0);
+
+            // Filter data yang tanggalnya sama dengan hari ini
+            const todayIncomes = incomes.filter(inc => {
+                // Cek apakah data.tanggal ada dan merupakan Timestamp sebelum mencoba toDate()
+                if (inc.tanggal && typeof inc.tanggal.toDate === 'function') {
+                    const docDate = inc.tanggal.toDate().setHours(0, 0, 0, 0);
+                    return docDate === today;
+                }
+                return false;
+            });
+
+            // Urutkan berdasarkan waktu terbaru
+            todayIncomes.sort((a, b) => {
+                const dateA = a.tanggal && typeof a.tanggal.toDate === 'function' ? a.tanggal.toDate().getTime() :
+                    0;
+                const dateB = b.tanggal && typeof b.tanggal.toDate === 'function' ? b.tanggal.toDate().getTime() :
+                    0;
+                return dateB - dateA;
+            });
+
+            todayIncomes.forEach(data => {
+                const timestamp = data.tanggal && typeof data.tanggal.toDate === 'function' ? data.tanggal.toDate()
+                    .getTime() : Date.now();
+                const incomeItem = document.createElement('div');
+                incomeItem.className = 'bg-white p-4 rounded-xl shadow-md border border-gray-200';
+                incomeItem.innerHTML = `
+                    <div class="flex justify-between items-center mb-2"><span class="text-sm text-gray-500">${formatDateTime(timestamp)}</span>
+                        <div class="flex space-x-2">
+                            <button class="bg-teal-600 text-white p-1 rounded-full w-8 h-8 print-receipt-btn no-print hover:bg-teal-700" data-id="${data.id}"><i class="fas fa-print text-xs"></i></button>
+                            <button class="bg-red-500 text-white p-1 rounded-full w-8 h-8 delete-btn no-print ${currentUserRole === 'admin' ? '' : 'hidden'} hover:bg-red-700" data-id="${data.id}" data-collection="pendapatan"><i class="fas fa-trash-alt text-xs"></i></button>
+                        </div>
+                    </div>
+                    <div class="font-bold text-lg text-gray-800">${data.nama_pekerjaan}</div>
+                    <p class="text-gray-600 text-sm">Pegawai: ${data.nama_pegawai}</p>
+                    <p class="text-green-600 font-semibold mt-2">Biaya: ${formatRupiah(data.biaya_pengelasan)}</p>
+                `;
+                incomeList.appendChild(incomeItem);
+                totalDailyIncome += data.biaya_pengelasan;
+            });
+            document.getElementById('daily-income').textContent = formatRupiah(totalDailyIncome);
+        };
+
+        const renderExpense = async () => {
+            const expenses = await getCollection('pengeluaran');
+            let totalDailyExpense = 0;
+            expenseList.innerHTML = '';
+
+            const today = new Date().setHours(0, 0, 0, 0);
+
+            // Filter data yang tanggalnya sama dengan hari ini
+            const todayExpenses = expenses.filter(exp => {
+                if (exp.tanggal && typeof exp.tanggal.toDate === 'function') {
+                    const docDate = exp.tanggal.toDate().setHours(0, 0, 0, 0);
+                    return docDate === today;
+                }
+                return false;
+            });
+
+            // Urutkan berdasarkan waktu terbaru
+            todayExpenses.sort((a, b) => {
+                const dateA = a.tanggal && typeof a.tanggal.toDate === 'function' ? a.tanggal.toDate().getTime() :
+                    0;
+                const dateB = b.tanggal && typeof b.tanggal.toDate === 'function' ? b.tanggal.toDate().getTime() :
+                    0;
+                return dateB - dateA;
+            });
+
+            todayExpenses.forEach(data => {
+                const timestamp = data.tanggal && typeof data.tanggal.toDate === 'function' ? data.tanggal.toDate()
+                    .getTime() : Date.now();
+                const totalCost = data.item_price * data.item_quantity;
+                const expenseItem = document.createElement('div');
+                expenseItem.className = 'bg-white p-4 rounded-xl shadow-md border border-gray-200';
+                expenseItem.innerHTML = `
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-sm text-gray-500">${formatDateTime(timestamp)}</span>
+                        <button class="bg-red-500 text-white p-1 rounded-full w-8 h-8 delete-btn no-print ${currentUserRole === 'admin' ? '' : 'hidden'} hover:bg-red-700" data-id="${data.id}" data-collection="pengeluaran"><i class="fas fa-trash-alt text-xs"></i></button>
+                    </div>
+                    <div class="font-bold text-lg text-gray-800">${data.item_name}</div>
+                    <p class="text-gray-600 text-sm">${data.item_quantity} x ${formatRupiah(data.item_price)}</p>
+                    <p class="text-red-600 font-semibold mt-2">Total Biaya: ${formatRupiah(totalCost)}</p>
+                `;
+                expenseList.appendChild(expenseItem);
+                totalDailyExpense += totalCost;
+            });
+            document.getElementById('daily-expense').textContent = formatRupiah(totalDailyExpense);
+        };
+
+        const renderDebt = async () => {
+            const debts = await getCollection('utang');
+            unpaidDebtList.innerHTML = '<h3 class="text-xl font-bold text-yellow-800 mb-4">Belum Lunas</h3>';
+            paidDebtList.innerHTML = '<h3 class="text-xl font-bold text-green-800 mb-4">Sudah Lunas</h3>';
+
+            debts.sort((a, b) => {
+                const dateA = a.date && typeof a.date.toDate === 'function' ? a.date.toDate().getTime() : 0;
+                const dateB = b.date && typeof b.date.toDate === 'function' ? b.date.toDate().getTime() : 0;
+                return dateB - dateA;
+            }).forEach(data => {
+                const debtItem = document.createElement('div');
+                debtItem.className = 'bg-white p-4 rounded-xl shadow-md border border-gray-200 mb-4';
+
+                const totalRepaid = data.repayments ? data.repayments.reduce((sum, r) => sum + r.amount, 0) : 0;
+                const remaining = data.amount - totalRepaid;
+                const isPaid = remaining <= 0;
+
+                let repaymentHistoryHTML = '';
+                if (data.repayments && data.repayments.length > 0) {
+                    repaymentHistoryHTML = data.repayments.map(r =>
+                        `<li class="text-xs text-gray-500 ml-4">Bayar ${formatRupiah(r.amount)} (${formatDateTime(r.date && typeof r.date.toDate === 'function' ? r.date.toDate().getTime() : Date.now())})</li>`
+                    ).join('');
+                }
+
+                debtItem.innerHTML = `
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <div class="font-bold text-lg text-gray-800">${data.debtor_name}</div>
+                            <p class="text-sm text-gray-600">Total Utang: ${formatRupiah(data.amount)}</p>
+                            ${isPaid ?
+                                `<p class="text-green-600 font-semibold mt-1">Lunas</p>` :
+                                `<p class="text-red-600 font-semibold mt-1">Sisa: ${formatRupiah(remaining)}</p>`
+                            }
+                            <ul class="mt-2 space-y-1">${repaymentHistoryHTML}</ul>
+                        </div>
+                        <div class="flex flex-col space-y-1">
+                            ${!isPaid ?
+                                `<button class="bg-green-500 text-white p-1 rounded-full w-8 h-8 repay-btn hover:bg-green-600" data-id="${data.id}" data-name="${data.debtor_name}" data-remaining="${remaining}"><i class="fas fa-wallet text-xs"></i></button>` : ''
+                            }
+                            <button class="bg-red-500 text-white p-1 rounded-full w-8 h-8 delete-btn hover:bg-red-700" data-id="${data.id}" data-collection="utang"><i class="fas fa-trash-alt text-xs"></i></button>
+                        </div>
+                    </div>
+                `;
+
+                if (isPaid) {
+                    paidDebtList.appendChild(debtItem);
+                } else {
+                    unpaidDebtList.appendChild(debtItem);
+                }
+            });
+        };
+
+        const renderStock = async () => {
+            const stocks = await getCollection('stok');
+            stockList.innerHTML = '';
+
+            stocks.forEach(data => {
+                const stockItem = document.createElement('div');
+                stockItem.className = 'bg-white p-4 rounded-xl shadow-md border border-gray-200';
+
+                stockItem.innerHTML = `
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <div class="font-bold text-gray-800 text-lg">${data.item_name}</div>
+                            <p class="text-4xl font-extrabold mt-1 ${data.current_stock <= 5 ? 'text-red-500' : 'text-teal-600'}">${data.current_stock}</p>
+                            <p class="text-sm text-gray-500">${data.item_unit.toUpperCase()}</p>
+                        </div>
+                        <div class="flex flex-col space-y-1">
+                            <button class="bg-green-500 text-white p-1 rounded-full w-8 h-8 add-stock-btn hover:bg-green-600" data-id="${data.id}" data-name="${data.item_name}"><i class="fas fa-plus text-xs"></i></button>
+                            <button class="bg-yellow-500 text-white p-1 rounded-full w-8 h-8 reduce-stock-btn hover:bg-yellow-600" data-id="${data.id}" data-name="${data.item_name}"><i class="fas fa-minus text-xs"></i></button>
+                            <button class="bg-red-500 text-white p-1 rounded-full w-8 h-8 delete-btn hover:bg-red-700" data-id="${data.id}" data-collection="stok"><i class="fas fa-trash-alt text-xs"></i></button>
+                        </div>
+                    </div>
+                `;
+                stockList.appendChild(stockItem);
+            });
+        };
+
+        const renderDailyReport = async (dateString) => {
+            const incomes = await getCollection('pendapatan');
+            const expenses = await getCollection('pengeluaran');
+
+            const selectedDate = new Date(dateString).setHours(0, 0, 0, 0);
+
+            const filteredIncomes = incomes.filter(inc => inc.tanggal && typeof inc.tanggal.toDate === 'function' && inc
+                .tanggal.toDate().setHours(0, 0, 0, 0) === selectedDate);
+            const filteredExpenses = expenses.filter(exp => exp.tanggal && typeof exp.tanggal.toDate === 'function' &&
+                exp.tanggal.toDate().setHours(0, 0, 0, 0) === selectedDate);
+
+            const totalIncome = filteredIncomes.reduce((sum, inc) => sum + inc.biaya_pengelasan, 0);
+            const totalExpense = filteredExpenses.reduce((sum, exp) => sum + (exp.item_price * exp.item_quantity), 0);
+            const netProfit = totalIncome - totalExpense;
+
+            const dateReadable = formatDateReadable(dateString);
+
+            document.getElementById('report-date-title-income').textContent = dateReadable;
+            document.getElementById('report-date-title-expense').textContent = dateReadable;
+            document.getElementById('report-date-title-profit').textContent = dateReadable;
+
+            document.getElementById('daily-report-income').textContent = formatRupiah(totalIncome);
+            document.getElementById('daily-report-expense').textContent = formatRupiah(totalExpense);
+
+            const profitContainer = document.getElementById('daily-profit-container');
+            document.getElementById('daily-report-profit').textContent = formatRupiah(netProfit);
+
+            if (netProfit > 0) {
+                profitContainer.className = 'p-4 rounded-lg shadow-inner bg-teal-50';
+                document.getElementById('daily-report-profit').classList.remove('text-red-600');
+                document.getElementById('daily-report-profit').classList.add('text-teal-600');
+            } else if (netProfit < 0) {
+                profitContainer.className = 'p-4 rounded-lg shadow-inner bg-red-50';
+                document.getElementById('daily-report-profit').classList.remove('text-teal-600');
+                document.getElementById('daily-report-profit').classList.add('text-red-600');
+            } else {
+                profitContainer.className = 'p-4 rounded-lg shadow-inner';
+                document.getElementById('daily-report-profit').classList.remove('text-red-600', 'text-teal-600');
+            }
+        };
+
+        const renderEmployeeReport = async (selectedEmployee, selectedDateString) => {
+            const incomes = await getCollection('pendapatan');
+            const selectedDate = new Date(selectedDateString).setHours(0, 0, 0, 0);
+
+            const employeeIncomes = incomes.filter(inc =>
+                inc.nama_pegawai === selectedEmployee &&
+                inc.tanggal && typeof inc.tanggal.toDate === 'function' && inc.tanggal.toDate().setHours(0, 0, 0, 0) ===
+                selectedDate
+            );
+
+            employeeIncomes.sort((a, b) => {
+                const dateA = a.tanggal && typeof a.tanggal.toDate === 'function' ? a.tanggal.toDate().getTime() : 0;
+                const dateB = b.tanggal && typeof b.tanggal.toDate === 'function' ? b.tanggal.toDate().getTime() : 0;
+                return dateB - dateA;
+            });
+
+            const list = document.getElementById('employee-report-list');
+            list.innerHTML =
+                `<h4 class="font-bold text-lg mb-2">Pekerjaan ${selectedEmployee} pada ${formatDateReadable(selectedDateString)}</h4>`;
+
+            if (employeeIncomes.length === 0) {
+                list.innerHTML += `<p class="text-gray-500">Tidak ada data pendapatan untuk pegawai ini pada tanggal tersebut.</p>`;
+                document.getElementById('receipt-footer').classList.add('hidden');
+                printReportBtn.classList.add('hidden');
+                return;
+            }
+
+            let totalIncome = 0;
+            employeeIncomes.forEach(data => {
+                const timestamp = data.tanggal && typeof data.tanggal.toDate === 'function' ? data.tanggal.toDate()
+                    .getTime() : Date.now();
+                const incomeItem = document.createElement('div');
+                incomeItem.className =
+                    'bg-white p-3 rounded-lg shadow-sm border border-gray-200 flex justify-between items-center';
+                incomeItem.innerHTML = `
+                    <div>
+                        <div class="font-bold text-gray-800">${data.nama_pekerjaan}</div>
+                        <p class="text-sm text-gray-500">${formatDateTime(timestamp)}</p>
+                    </div>
+                    <span class="font-semibold text-green-600">${formatRupiah(data.biaya_pengelasan)}</span>
+                `;
+                list.appendChild(incomeItem);
+                totalIncome += data.biaya_pengelasan;
+            });
+
+            const employeeShare = totalIncome / 3;
+
+            document.getElementById('total-employee-income').textContent = formatRupiah(totalIncome);
+            document.getElementById('employee-share').textContent = formatRupiah(employeeShare);
+
+            document.getElementById('receipt-footer').classList.remove('hidden');
+            printReportBtn.classList.remove('hidden');
+        };
+
+        // ====================================================================
+        // FUNGSI HANDLER FORM & CRUD (Diubah untuk menggunakan Firebase)
+        // ====================================================================
+
+        const handleLogin = async (e) => {
+            e.preventDefault();
+            if (!db) {
+                showMessage('Error', 'Koneksi ke database gagal. Cek konfigurasi Firebase Anda.');
+                return;
+            }
+            const username = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value.trim();
+
+            const users = await getCollection('users');
+            const user = users.find(u => u.username === username && u.password === password);
+
+            if (user) {
+                currentUserRole = user.role;
+                localStorage.setItem('userRole', currentUserRole);
+                showMessage('Berhasil', `Selamat datang, ${currentUserRole.toUpperCase()}!`);
+                initializeApp(true);
+            } else {
+                showMessage('Error', 'Username atau Password salah.');
+            }
+        };
+
+        const handleLogout = () => {
+            currentUserRole = null;
+            localStorage.removeItem('userRole');
+            setAppVisibility(false);
+            document.getElementById('password').value = '';
+            showMessage('Info', 'Anda telah berhasil logout.');
+        };
+
+        async function handleIncomeSubmit(e) {
+            e.preventDefault();
+            if (!db) {
+                showMessage('Error', 'Koneksi database gagal.');
+                return;
+            }
+            const employeeName = employeeNameSelect.value;
+            const jobName = document.getElementById('jobName').value;
+            const weldingCost = parseFloat(document.getElementById('weldingCost').value);
+
+            if (!employeeName || isNaN(weldingCost) || weldingCost <= 0) {
+                showMessage('Error', 'Input tidak valid. Pastikan memilih pegawai dan memasukkan biaya yang benar.');
+                return;
+            }
+
+            const newData = {
+                tanggal: firebase.firestore.Timestamp.now(), // Gunakan Timestamp Firebase
+                nama_pegawai: employeeName,
+                nama_pekerjaan: jobName,
+                biaya_pengelasan: weldingCost,
+            };
+
+            const docId = await addDocument('pendapatan', newData);
+            if (docId) {
+                showMessage('Berhasil', 'Data pendapatan berhasil ditambahkan!');
+                incomeForm.reset();
+                renderIncome();
+                if (currentUserRole === 'admin') renderDailyReport(new Date().toISOString().split('T')[0]);
+
+                // CETAK STRUK OTOMATIS setelah berhasil submit
+                const dataToPrint = {
+                    ...newData,
+                    id: docId // Sertakan ID jika diperlukan untuk cetak (meski tidak digunakan di sini)
+                };
+                const receiptHTML = generateReceiptHTML({
+                    ...dataToPrint,
+                    tanggal: newData.tanggal.toDate().getTime()
+                });
+                document.getElementById('receipt-content').innerHTML = receiptHTML;
+                setTimeout(() => window.print(), 200); // Penundaan kecil untuk mencegah race condition
+            }
+        }
+
+        async function handleExpenseSubmit(e) {
+            e.preventDefault();
+            if (!db) {
+                showMessage('Error', 'Koneksi database gagal.');
+                return;
+            }
+            const itemName = document.getElementById('itemName').value;
+            const itemPrice = parseFloat(document.getElementById('itemPrice').value);
+            const itemQuantity = parseInt(document.getElementById('itemQuantity').value);
+
+            if (isNaN(itemPrice) || isNaN(itemQuantity) || itemPrice <= 0 || itemQuantity <= 0) {
+                showMessage('Error', 'Harga dan Jumlah harus berupa angka positif.');
+                return;
+            }
+
+            const newData = {
+                tanggal: firebase.firestore.Timestamp.now(),
+                item_name: itemName,
+                item_price: itemPrice,
+                item_quantity: itemQuantity,
+            };
+
+            const docId = await addDocument('pengeluaran', newData);
+            if (docId) {
+                showMessage('Berhasil', 'Data pengeluaran berhasil ditambahkan!');
+                expenseForm.reset();
+                renderExpense();
+                if (currentUserRole === 'admin') renderDailyReport(new Date().toISOString().split('T')[0]);
+            }
+        }
+
+        async function handleDebtSubmit(e) {
+            e.preventDefault();
+            if (!db) {
+                showMessage('Error', 'Koneksi database gagal.');
+                return;
+            }
+            const debtorName = document.getElementById('debtorName').value;
+            const debtAmount = parseFloat(document.getElementById('debtAmount').value);
+
+            if (isNaN(debtAmount) || debtAmount <= 0) {
+                showMessage('Error', 'Jumlah utang harus berupa angka positif.');
+                return;
+            }
+
+            const newData = {
+                debtor_name: debtorName,
+                amount: debtAmount,
+                date: firebase.firestore.Timestamp.now(),
+                repayments: [],
+                status: 'unpaid'
+            };
+
+            const docId = await addDocument('utang', newData);
+            if (docId) {
+                showMessage('Berhasil', `Utang sebesar ${formatRupiah(debtAmount)} untuk ${debtorName} ditambahkan.`);
+                debtForm.reset();
+                renderDebt();
+            }
+        }
+
+        async function handleUserSubmit(e) {
+            e.preventDefault();
+            if (!db) {
+                showMessage('Error', 'Koneksi database gagal.');
+                return;
+            }
+
+            const newEmployeeName = document.getElementById('newEmployeeName').value.trim();
+            const newUserPassword = document.getElementById('newUserPassword').value.trim();
+
+            if (newEmployeeName.length < 3 || newUserPassword.length < 6) {
+                showMessage('Error', 'Username minimal 3 karakter, dan Password minimal 6 karakter.');
+                return;
+            }
+
+            const users = await getCollection('users');
+            if (users.some(u => u.username === newEmployeeName)) {
+                showMessage('Error', `Username ${newEmployeeName} sudah ada.`);
+                return;
+            }
+
+            const newUser = {
+                username: newEmployeeName,
+                password: newUserPassword,
+                role: 'kasir',
+            };
+
+            const docId = await addDocument('users', newUser);
+            if (docId) {
+                showMessage('Berhasil', `Akun Kasir/Pegawai '${newEmployeeName}' berhasil ditambahkan.`);
+                userForm.reset();
+                renderUsers();
+            }
+        }
+
+        async function handleAdminPasswordSubmit(e) {
+            e.preventDefault();
+            if (!db) {
+                showMessage('Error', 'Koneksi database gagal.');
+                return;
+            }
+            const newPassword = document.getElementById('newAdminPassword').value.trim();
+
+            if (newPassword.length < 6) {
+                showMessage('Error', 'Password baru minimal 6 karakter.');
+                return;
+            }
+
+            const users = await getCollection('users');
+            const adminUser = users.find(u => u.username === 'admin');
+
+            if (adminUser) {
+                const success = await updateDocument('users', adminUser.id, {
+                    password: newPassword
+                });
+
+                if (success) {
+                    showMessage('Berhasil', 'Password Admin berhasil diubah!');
+                    adminPasswordForm.reset();
+                    handleLogout();
+                }
+            } else {
+                showMessage('Error', 'Akun Admin utama tidak ditemukan.');
+            }
+        }
+
+        async function handleStockSubmit(e) {
+            e.preventDefault();
+            if (!db) {
+                showMessage('Error', 'Koneksi database gagal.');
+                return;
+            }
+            const itemName = document.getElementById('stockItemName').value;
+            const itemUnit = document.getElementById('stockItemUnit').value;
+            let initialStock = parseInt(document.getElementById('initialStock').value);
+
+            if (isNaN(initialStock) || initialStock < 0) {
+                initialStock = 0;
+            }
+
+            const stocks = await getCollection('stok');
+            if (stocks.some(s => s.item_name.toLowerCase() === itemName.toLowerCase())) {
+                showMessage('Error', `Barang '${itemName}' sudah ada di daftar stok.`);
+                return;
+            }
+
+            const newData = {
+                item_name: itemName,
+                item_unit: itemUnit,
+                current_stock: initialStock,
+            };
+
+            const docId = await addDocument('stok', newData);
+            if (docId) {
+                showMessage('Berhasil', `Barang '${itemName}' berhasil ditambahkan ke stok.`);
+                stockForm.reset();
+                renderStock();
+            }
+        }
+
+        async function handleRepaymentSubmit(e) {
+            e.preventDefault();
+            if (!db) {
+                showMessage('Error', 'Koneksi database gagal.');
+                return;
+            }
+            const amount = parseFloat(document.getElementById('repaymentAmount').value);
+            const remaining = parseFloat(repaymentForm.dataset.remaining);
+            const debtId = repaymentForm.dataset.id;
+
+            if (isNaN(amount) || amount <= 0) {
+                showMessage('Error', 'Jumlah pembayaran harus valid.');
+                return;
+            }
+            if (amount > remaining) {
+                showMessage('Error', `Pembayaran melebihi sisa utang (${formatRupiah(remaining)}).`);
+                return;
+            }
+
+            const debtDoc = await getDocument('utang', debtId);
+
+            if (debtDoc) {
+                const repayments = debtDoc.repayments || [];
+                repayments.push({
+                    amount: amount,
+                    date: firebase.firestore.Timestamp.now()
+                });
+
+                const newRemaining = remaining - amount;
+                const status = newRemaining <= 0 ? 'paid' : 'unpaid';
+
+                const success = await updateDocument('utang', debtId, {
+                    repayments,
+                    status
+                });
+
+                if (success) {
+                    if (status === 'paid') {
+                        showMessage('Lunas', 'Utang telah dilunasi sepenuhnya!');
+                    } else {
+                        showMessage('Berhasil', `Cicilan sebesar ${formatRupiah(amount)} berhasil dibayarkan.`);
+                    }
+
+                    repaymentModal.classList.add('hidden');
+                    repaymentModal.classList.remove('flex');
+                    renderDebt();
+                }
+            }
+        }
+
+        /**
+         * FUNGSI PERBAIKAN CETAK LAPORAN PEGAWAI (Menggunakan Iframe untuk stabilitas)
+         */
+        function handlePrintReport() {
+            // Pastikan ada data yang dipilih
+            if (!reportEmployeeSelect.value || !document.getElementById('report-date-picker').value) {
+                showMessage('Perhatian', 'Pilih Pegawai dan Tanggal terlebih dahulu untuk mencetak laporan.');
+                return;
+            }
+
+            // 1. Ambil Konten yang Akan Dicetak
+            // Mengambil innerHTML dari daftar pekerjaan
+            const reportListContent = document.getElementById('employee-report-list').innerHTML;
+            // Mengambil outerHTML dari total bagi hasil (footer)
+            const footerHTML = document.getElementById('receipt-footer').outerHTML;
+            // Mengambil header title (nama pegawai & tanggal)
+            const headerTitleElement = document.querySelector('#employee-report-list h4');
+            const headerTitle = headerTitleElement ? headerTitleElement.outerHTML : '';
+
+            // 2. Tentukan Konten Cetak dengan style CSS minimal (untuk iframe)
+            const printContent = `
+                <html>
+                    <head>
+                        <title>Laporan Pegawai</title>
+                        <style>
+                            /* Style Khusus Cetak Laporan - FONT DIPERBESAR */
+                            body { font-family: 'Courier New', Courier, monospace; font-size: 14px; margin: 0; padding: 10px; } /* <-- FONT UTAMA JADI 14PX */
+                            h2, h4 { text-align: center; margin: 5px 0; }
+                            hr { border: 1px dotted #ccc; margin: 10px 0; }
+                            .report-print-area { width: 300px; margin: 0 auto; }
+                            .flex-justify-between { display: flex; justify-content: space-between; }
+                            .font-bold { font-weight: bold; }
+                            .text-green-600 { color: green; }
+                            .bg-white { background-color: white; padding: 5px; margin-bottom: 5px; border: 1px solid #eee; }
+                            .text-sm { font-size: 14px; } /* <-- Font detail item juga 14px */
+                            /* Pastikan item laporan tidak terpotong di tengah */
+                            .bg-white { page-break-inside: avoid; }
+                            
+                            /* Mengganti ukuran font khusus di footer */
+                            #receipt-footer .text-xs { font-size: 12px; }
+                        </style>
+                    </head>
+                    <body>
+                        <div class="report-print-area">
+                            <h2>LAPORAN PENDAPATAN PEGAWAI</h2>
+                            <h2 style="font-size: 14px;">${BENGKEL_DETAILS.name}</h2>
+                            <p style="text-align: center; margin: 2px 0; font-size: 12px;">Telp: ${BENGKEL_DETAILS.phone}</p>
+                            <hr>
+                            ${headerTitle.replace('class="font-bold text-lg mb-2"', 'style="font-weight: bold; font-size: 16px; text-align: center; margin-bottom: 5px;"')}
+                            
+                            ${reportListContent}
+                            
+                            ${footerHTML}
+                            
+                            <div style="margin-top: 30px; text-align: center; font-size: 12px;">
+                                Dicetak pada: ${formatDateTime(Date.now())}
+                            </div>
+                        </div>
+                    </body>
+                </html>
+            `;
+
+            // 3. Buat Iframe dan Cetak
+            // Gunakan window.open dan write ke dokumen baru
+            const printWindow = window.open('', '_blank');
+            printWindow.document.write(printContent);
+            printWindow.document.close();
+
+            // Tunggu sebentar agar browser selesai merender konten
+            printWindow.onload = function () {
+                printWindow.focus();
+                printWindow.print();
+            };
+        }
+
+
+        // FUNGSI KONFIRMASI (Untuk Delete) - SAMA
+        function showConfirmation(message) {
+            const modal = document.getElementById('confirm-modal');
+            const confirmText = document.getElementById('confirm-text');
+            const confirmOk = document.getElementById('confirm-ok');
+            const confirmCancel = document.getElementById('confirm-cancel');
+
+            confirmText.textContent = message;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            return new Promise((resolve) => {
+                const handleOk = () => {
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                    confirmOk.removeEventListener('click', handleOk);
+                    confirmCancel.removeEventListener('click', handleCancel);
+                    resolve(true);
+                };
+
+                const handleCancel = () => {
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                    confirmOk.removeEventListener('click', handleOk);
+                    confirmCancel.removeEventListener('click', handleCancel);
+                    resolve(false);
+                };
+
+                confirmOk.addEventListener('click', handleOk);
+                confirmCancel.addEventListener('click', handleCancel);
+            });
+        }
+
+        async function handleDynamicButtons(e) {
+            if (!db) return;
+            const deleteBtn = e.target.closest('.delete-btn');
+            const repayBtn = e.target.closest('.repay-btn');
+            const printReceiptBtn = e.target.closest('.print-receipt-btn');
+            const addStockBtn = e.target.closest('.add-stock-btn');
+            const reduceStockBtn = e.target.closest('.reduce-stock-btn');
+
+            if (deleteBtn) {
+                if (currentUserRole !== 'admin') {
+                    showMessage('Akses Ditolak', 'Hanya Admin yang dapat menghapus data.');
+                    return;
+                }
+
+                const id = deleteBtn.dataset.id;
+                const collection = deleteBtn.dataset.collection;
+
+                if (collection === 'users') {
+                    const userDoc = await getDocument('users', id);
+                    if (userDoc && userDoc.username === 'admin') {
+                        showMessage('Akses Ditolak', 'Akun Admin Utama tidak dapat dihapus.');
+                        return;
+                    }
+                }
+
+                const confirmed = await showConfirmation(
+                    `Apakah Anda yakin ingin menghapus item ini dari ${collection.toUpperCase()}?`);
+
+                if (confirmed) {
+                    const success = await deleteDocument(collection, id);
+
+                    if (success) {
+                        showMessage('Berhasil', 'Data berhasil dihapus.');
+
+                        if (collection === 'pendapatan') renderIncome();
+                        if (collection === 'pengeluaran') renderExpense();
+                        if (collection === 'utang') renderDebt();
+                        if (collection === 'users') renderUsers();
+                        if (collection === 'stok') renderStock();
+
+                        if (currentUserRole === 'admin' && (collection === 'pendapatan' || collection ===
+                                'pengeluaran')) {
+                            renderDailyReport(document.getElementById('report-date-picker').value);
+                        }
+                    }
+                }
+            } else if (repayBtn) {
+                const debtId = repayBtn.dataset.id;
+                const debtorName = repayBtn.dataset.name;
+                const remaining = parseFloat(repayBtn.dataset.remaining);
+
+                document.getElementById('debtor-info').textContent =
+                    `${debtorName} (Sisa: ${formatRupiah(remaining)})`;
+                repaymentForm.dataset.id = debtId;
+                repaymentForm.dataset.remaining = remaining;
+                document.getElementById('repaymentAmount').value = '';
+
+                repaymentModal.classList.remove('hidden');
+                repaymentModal.classList.add('flex');
+            } else if (printReceiptBtn) {
+                const incomeId = printReceiptBtn.dataset.id;
+                const data = await getDocument('pendapatan', incomeId);
+
+                if (data) {
+                    const receiptHTML = generateReceiptHTML({
+                        ...data,
+                        tanggal: data.tanggal && typeof data.tanggal.toDate === 'function' ? data.tanggal.toDate()
+                            .getTime() : Date.now()
+                    });
+
+                    // Isi area cetak di body (khusus untuk cetak thermal)
+                    document.getElementById('receipt-content').innerHTML = receiptHTML;
+
+                    // Panggil fungsi print setelah konten dimasukkan
+                    // Penundaan (200ms) penting untuk responsivitas print thermal
+                    setTimeout(() => window.print(), 200);
+                }
+            } else if (addStockBtn || reduceStockBtn) {
+                if (currentUserRole !== 'admin') {
+                    showMessage('Akses Ditolak', 'Hanya Admin yang dapat mengubah stok.');
+                    return;
+                }
+                const id = addStockBtn ? addStockBtn.dataset.id : reduceStockBtn.dataset.id;
+                const stockDoc = await getDocument('stok', id);
+
+                if (stockDoc) {
+                    let quantity = prompt(
+                        `Masukkan jumlah ${addStockBtn ? 'penambahan' : 'pengurangan'} stok untuk ${stockDoc.item_name}:`
+                    );
+                    quantity = parseInt(quantity);
+
+                    if (!isNaN(quantity) && quantity > 0) {
+                        let newStock = stockDoc.current_stock;
+                        if (addStockBtn) {
+                            newStock += quantity;
+                            showMessage('Berhasil', `Stok ${stockDoc.item_name} bertambah ${quantity}.`);
+                        } else if (reduceStockBtn) {
+                            if (stockDoc.current_stock < quantity) {
+                                showMessage('Error', 'Pengurangan melebihi stok yang tersedia.');
+                                return;
+                            }
+                            newStock -= quantity;
+                            showMessage('Berhasil', `Stok ${stockDoc.item_name} berkurang ${quantity}.`);
+                        }
+
+                        await updateDocument('stok', id, {
+                            current_stock: newStock
+                        });
+                        renderStock();
+                    } else if (quantity !== null) {
+                        showMessage('Error', 'Input jumlah tidak valid.');
+                    }
+                }
+            }
+        }
+
+        // ====================================================================
+        // INTI APLIKASI DAN EVENT LISTENERS
+        // ====================================================================
+
+        function attachEventListeners() {
+            loginForm.addEventListener('submit', handleLogin);
+            logoutBtn.addEventListener('click', handleLogout);
+            logoutBtnMobile.addEventListener('click', handleLogout);
+            closeMessageModalBtn.addEventListener('click', () => messageModal.classList.add('hidden', 'flex'));
+
+            navButtons.forEach(button => {
+                button.addEventListener('click', function handleNavClick() {
+                    const pageId = this.id.replace('nav-', '') + '-page';
+                    if (document.getElementById(pageId).classList.contains('admin-only') && currentUserRole !==
+                        'admin') {
+                        showMessage('Akses Ditolak', 'Hanya Admin yang dapat mengakses halaman ini.');
+                        return;
+                    }
+                    showPage(pageId);
+                });
+            });
+
+            // Form Submit Listeners
+            incomeForm.addEventListener('submit', handleIncomeSubmit);
+            expenseForm.addEventListener('submit', handleExpenseSubmit);
+            debtForm.addEventListener('submit', handleDebtSubmit);
+            userForm.addEventListener('submit', handleUserSubmit);
+            adminPasswordForm.addEventListener('submit', handleAdminPasswordSubmit);
+            stockForm.addEventListener('submit', handleStockSubmit);
+
+            // Report Listeners
+            document.getElementById('report-date-picker').addEventListener('change', async (e) => {
+                await renderDailyReport(e.target.value);
+                if (reportEmployeeSelect.value) {
+                    await renderEmployeeReport(reportEmployeeSelect.value, e.target.value);
+                }
+            });
+
+            reportEmployeeSelect.addEventListener('change', async (e) => {
+                await renderEmployeeReport(e.target.value, document.getElementById('report-date-picker').value);
+            });
+
+            // Dynamic Button/Modal Listeners
+            document.addEventListener('click', handleDynamicButtons);
+            repaymentForm.addEventListener('submit', handleRepaymentSubmit);
+            cancelRepaymentBtn.addEventListener('click', () => repaymentModal.classList.add('hidden', 'flex'));
+
+            // Perbaikan Cetak Laporan (menggunakan fungsi baru)
+            printReportBtn.addEventListener('click', handlePrintReport);
+        }
+
+        const initializeApp = async (isPostLogin = false) => {
+            if (!db) {
+                setAppVisibility(false);
+                return;
+            }
+            await initializeDefaultUsers();
+            setAppVisibility(!!currentUserRole);
+
+            if (currentUserRole) {
+                updateViewBasedOnRole();
+                showPage('main-page');
+
+                // Panggil semua fungsi render data
+                await renderUsers();
+                await renderIncome();
+                await renderExpense();
+                await renderDebt();
+                await renderStock();
+
+                if (currentUserRole === 'admin') {
+                    const today = new Date().toISOString().split('T')[0];
+                    document.getElementById('report-date-picker').value = today;
+                    await renderDailyReport(today);
+                }
+            }
+        };
+
+        // Mulai aplikasi
+        document.addEventListener('DOMContentLoaded', () => {
+            attachEventListeners();
+            initializeApp();
+        });
+    </script>
+</body>
+
+</html>
